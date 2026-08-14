@@ -1,0 +1,15 @@
+# dsh-read-image bundle patch: one insert row registering the plugin.
+# Defaults (endpoint/model/limits) live in lib/index.js; override any of them
+# here through the row's `config`. See README.md for provider examples.
+#
+# Example — switch to OpenAI:
+#   - insert:
+#       - id: read-image
+#         name: dsh-read-image
+#         config:
+#           endpoint: https://api.openai.com/v1/chat/completions
+#           model: gpt-4o-mini
+#           apiKeyEnv: OPENAI_API_KEY
+- insert:
+    - id: read-image
+      name: dsh-read-image

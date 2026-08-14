@@ -1,0 +1,22 @@
+{
+  "name": "dsh-read-image",
+  "version": "0.1.0",
+  "description": "DSH read-image plugin: base64-encode an image, ask a dedicated pure vision model (OpenAI-compatible chat/completions), and hand the text answer back to the main model — so a text-only main model can 'see' images.",
+  "type": "module",
+  "main": "lib/index.js",
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "^0.1.0-rc.6",
+    "@deepseek-ai/schemastery": "^3.18.1"
+  }
+}
