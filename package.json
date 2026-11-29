@@ -1,7 +1,7 @@
 {
   "name": "dsh-read-image",
-  "version": "0.1.0",
-  "description": "DSH read-image plugin: base64-encode an image, ask a dedicated pure vision model (OpenAI-compatible chat/completions), and hand the text answer back to the main model — so a text-only main model can 'see' images.",
+  "version": "0.2.0",
+  "description": "DSH omni-modal media tool: ask NVIDIA Nemotron 3 Nano Omni about local or remote images, audio, and video, then return text to the main model.",
   "type": "module",
   "main": "lib/index.js",
   "files": [
@@ -16,7 +16,9 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "^0.1.0-rc.6",
+    "@deepseek-ai/dsh-credentials": "^0.2.1-rc.2",
+    "@deepseek-ai/dsh-launch-environment": "^0.2.1-rc.2",
+    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2",
     "@deepseek-ai/schemastery": "^3.18.1"
   }
 }

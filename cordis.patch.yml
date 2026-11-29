@@ -1,15 +1,15 @@
-# dsh-read-image bundle patch: one insert row registering the plugin.
-# Defaults (endpoint/model/limits) live in lib/index.js; override any of them
-# here through the row's `config`. See README.md for provider examples.
+# dsh-read-image bundle patch: NVIDIA Nano Omni image/audio/video tools.
+# Defaults live in lib/core.js. The existing DSH NVIDIA_API_KEY credential is
+# resolved through ctx.credentials, so normally no plugin-specific key is needed.
 #
-# Example — switch to OpenAI:
+# Optional overrides:
 #   - insert:
 #       - id: read-image
 #         name: dsh-read-image
 #         config:
-#           endpoint: https://api.openai.com/v1/chat/completions
-#           model: gpt-4o-mini
-#           apiKeyEnv: OPENAI_API_KEY
+#           maxVideoBytes: 209715200
+#           timeoutMs: 600000
+#           enableThinking: true
 - insert:
     - id: read-image
       name: dsh-read-image

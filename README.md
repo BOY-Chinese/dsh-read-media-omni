@@ -1,126 +1,134 @@
-# dsh-read-image 插件
+# dsh-read-image：Nano Omni 全模态媒体理解
 
-让**没有视觉能力的主模型也能"看图"**的 DSH 插件。
+让 DSH 主模型通过一个纯文本工具间接**看图、听音频、理解视频**。媒体交给 NVIDIA **Nemotron 3 Nano Omni 30B A3B Reasoning**，模型回答再以文本返回给主模型，因此主模型本身不需要具备视频或音频输入能力。
 
-## 原理
+包名和插件 id 仍保留 `dsh-read-image` / `read-image`，以兼容原有安装；主工具已升级为 `read_media_omni`，旧 `read_image_vision` 保留为图片专用别名。
 
-1. **图片 base64 编码**：读取图片文件，转成 `data:<mime>;base64,...` 数据 URL；
-2. **调用纯视觉模型**：通过 OpenAI 兼容的 `chat/completions` 接口，把 base64 图片连同问题发给独立的视觉模型（默认智谱 GLM-4V-Flash）；
-3. **结果回传给主模型**：视觉模型的文字描述作为工具结果返回给主模型使用。
+## 能力
 
-> 与内置 `read_image` 的区别：内置工具要求当前路由声明支持图片输入（主模型必须有视觉能力）；本插件输出纯文本，任何主模型都能用。
+| 模态 | 格式 | NVIDIA content part | 默认本地文件上限 |
+| --- | --- | --- | --- |
+| 图片 | PNG、JPG/JPEG、WebP | `image_url` | 8 MiB |
+| 音频 | WAV、MP3 | `audio_url` | 64 MiB |
+| 视频 | MP4、MOV、WebM | `video_url` | 200 MiB |
+
+- 本地文件经 DSH 文件系统后端解析，遵循会话工作目录与文件沙箱，再编码成 base64 data URL。
+- 也可直接传 HTTP(S) 媒体 URL；该 URL 必须能被 NVIDIA 服务端访问，不能传 `file://`。
+- 支持自定义问题：OCR、界面分析、逐字转写、按时间线总结视频、针对某一细节追问等。
+- 支持 Nano Omni thinking 参数、视频音轨开关，以及 NVIDIA `202 + NVCF-REQID` 异步轮询。
+- 不依赖 Python、OpenAI SDK 或 FFmpeg。
+
+> **隐私：**调用工具会把所选媒体和你提出的问题发送给 NVIDIA。不要对不希望离开本机的文件使用它。
 
 ## 安装
 
+在本目录执行：
+
 ```bash
-# 在插件仓库目录内执行（dsh 会把本地目录安装进 web 配置）
 dsh plugin --profile web add .
 ```
 
-安装后**重启 GUI**（重启 `dsh web`）生效。验证是否生效：
+插件代码变化后重启 `dsh web`。检查安装：
 
 ```bash
-dsh --profile web --dump-config | grep -A 2 read-image
+dsh --profile web --dump-config
 ```
 
-## 配置 API Key（智谱 GLM-4V-Flash）
+## API Key：直接复用 DSH 的 NVIDIA 配置
 
-1. 到 https://open.bigmodel.cn 注册并创建 API Key；
-2. 用下面推荐的**悬浮配置窗**自己粘贴保存，key 无需经过模型/聊天。
+如果 DSH「模型 / Models」页面已经配置 NVIDIA provider，**不需要再填 Key**。插件每次调用都会通过官方凭据接口解析：
 
-其他方式（备选）：
+```js
+ctx.get("credentials").resolve(credentialRef("NVIDIA_API_KEY"))
+```
 
-   - 写入 `~/.dsh/.env`（dsh 启动时加载，需重启 GUI 生效）：
+这与 DSH 主模型读取 NVIDIA Key 的方式一致，不会把密钥写进提示词或聊天记录。
 
-     ```bash
-     echo 'VISION_API_KEY=你的key' >> ~/.dsh/.env
-     ```
+Key 的优先级如下：
 
-   - 或启动前在终端 `export VISION_API_KEY=你的key`；
-   - 或把 key 直接写进插件配置（明文，见下）。
+1. 插件配置里的显式 `apiKey`（不推荐明文写入）；
+2. 悬浮配置窗保存的本机 `~/.dsh/read-image.key`；
+3. **DSH 凭据服务中的 `NVIDIA_API_KEY`**；
+4. 无凭据服务时，从启动环境 / `.env` 读取 `NVIDIA_API_KEY`。
 
-Key 解析优先级：插件配置 `apiKey` → 本地密钥文件（悬浮窗写入）→ 环境变量。
+### 可选悬浮配置窗
 
-## 悬浮配置窗用法（推荐）
+Web GUI 右下角有「⚙️ nano-omni api」按钮，可查看 Key 来源，或保存一个插件专用 Key。状态接口只返回“是否已配置及来源”，不返回 Key 值。
 
-网页 GUI **右下角**有一个「⚙️ read_image api」悬浮按钮，点击弹出可拖拽的小窗口，用于配置视觉模型 API Key——key 只在浏览器与宿主之间传输，**模型和聊天记录都看不到**。
+- 本机 Key 文件权限为 `0600`，保存后立即生效；
+- 清除插件专用 Key 后，会自动回退到 DSH 的 NVIDIA 凭据；
+- 写入接口仅接受回环连接、本地 Origin 和 `application/json`，并拒绝跨站请求；
+- headless 配置没有悬浮窗，不影响工具执行。
 
-### 操作步骤
+## 给 AI 的使用方式
 
-1. **打开**：点击右下角「⚙️ read_image api」按钮；窗口出现后可按住标题栏拖动位置，点 ✕ 或再点按钮关闭。
-2. **查看状态**：窗口打开时自动显示当前 key 状态：
+安装后，主模型会看到：
 
-   | 状态显示 | 含义 |
-   | --- | --- |
-   | 已配置（本地密钥文件） | 之前通过本窗口保存过，保存在 `~/.dsh/read-image.key` |
-   | 已配置（环境变量 VISION_API_KEY） | key 来自 `~/.dsh/.env` 或启动时的环境变量 |
-   | 已配置（插件配置 apiKey） | key 写在插件配置里（见「配置项」） |
-   | 未配置 | 还没有任何 key，调用 `read_image_vision` 会报错 |
+### `read_media_omni`
 
-3. **保存**：在密码框粘贴 API Key（点 👁 可切换明文显示），点「保存」——**立即生效，无需重启 GUI**；状态行变绿显示「已保存，立即生效」。
-4. **清除**：点「清除」删除本地保存的 key 文件，回到环境变量或未配置状态。
+参数：
 
-### 安全说明
+- `file_path`（必填）：本地媒体路径或 HTTP(S) URL；相对路径按会话工作目录解析；
+- `question`（可选）：希望 Nano Omni 回答的问题。省略时按媒体类型进行完整分析。
 
-- key 只写入本机 `~/.dsh/read-image.key`，文件权限 600（仅当前用户可读写）；
-- 保存接口只接受本机回环连接（`127.0.0.1`），局域网内其他设备无法修改；
-- 状态查询接口只返回「是否已配置 + 来源」，**永远不会把 key 值发回浏览器之外**；
-- 窗口输入框默认密码模式，避免旁人看到。
+适合这样向主模型提需求：
 
-> 若插件没有挂载（例如纯 headless 配置），悬浮窗不会出现，此时请用环境变量方式配置。
+```text
+用 read_media_omni 看 /path/to/clip.mp4，按时间顺序列出画面事件、语音和可见文字。
+用 read_media_omni 听 meeting.wav，按原语言逐字转写，听不清的地方不要猜。
+用 read_media_omni 读取 screenshot.webp，完整转录界面文字并解释每个按钮。
+```
 
-## 配置项
+### `read_image_vision`
 
-所有配置都是可选的，默认值在 `lib/index.js`。修改方式：编辑 `~/.dsh/profiles/web/cordis.patch.yml`，给插件行加 `config`：
+旧版兼容别名，只接受图片，参数相同。新调用优先使用 `read_media_omni`。
+
+## 视频和音频边界
+
+- Nano Omni 模型卡建议单段视频**严格小于 2 分钟**。本工具不会自动切分长视频；请先切分，再逐段调用并汇总。
+- 音频模型上限约 1 小时，采样率至少 8 kHz；语音默认按原语言转写，不自动翻译。
+- 默认让模型同时使用视频音轨，可设置 `useAudioInVideo: false` 关闭。
+- 本地字节上限是插件的本地安全限制，**不是 NVIDIA 对请求体大小的保证**。base64 会增加约 33% 的传输体积，并在编码与 JSON 拼接时占用额外内存；大媒体优先压缩或改用可访问的 HTTPS URL。
+- NVIDIA 文档虽列出 `start_offset` / `duration`，但没有明确其 hosted 行为与单位，因此本工具暂不暴露这两个参数，也不把它们冒充可靠的视频切割功能。
+- hosted API 未开放 FPS / 帧数设置；`--media-io-kwargs` 是自托管 vLLM 启动参数，不能照搬到本插件。
+
+## 配置
+
+通常无需配置。需要调整时，在 `~/.dsh/profiles/web/cordis.patch.yml` 的插件行加 `config`：
 
 ```yaml
 - insert:
     - id: read-image
       name: dsh-read-image
       config:
-        endpoint: https://open.bigmodel.cn/api/paas/v4/chat/completions
-        model: glm-4v-flash
-        apiKeyEnv: VISION_API_KEY
-        maxTokens: 1024
-        timeoutMs: 120000
+        endpoint: https://integrate.api.nvidia.com/v1/chat/completions
+        model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+        apiKeyEnv: NVIDIA_API_KEY
+        maxTokens: 16384
+        reasoningBudget: 8192
+        enableThinking: true
+        useAudioInVideo: true
+        timeoutMs: 600000
+        pollIntervalMs: 2000
         maxImageBytes: 8388608
+        maxAudioBytes: 67108864
+        maxVideoBytes: 209715200
 ```
 
-| 配置项 | 默认值 | 说明 |
+| 配置项 | 默认值 | 含义 |
 | --- | --- | --- |
-| `endpoint` | `https://open.bigmodel.cn/api/paas/v4/chat/completions` | OpenAI 兼容接口完整 URL |
-| `model` | `glm-4v-flash` | 视觉模型名 |
-| `apiKey` | `""` | 显式 key（优先级最高；其次本地密钥文件，再其次环境变量） |
-| `apiKeyEnv` | `VISION_API_KEY` | 存放 key 的环境变量名 |
-| `maxTokens` | `1024` | 视觉模型回答的最大 token 数（glm-4v-flash 上限 1024，其他模型可调大） |
-| `timeoutMs` | `120000` | 请求超时（毫秒） |
-| `maxImageBytes` | `8388608` (8MB) | 图片大小上限，超出报错并提示 |
+| `endpoint` | NVIDIA `/v1/chat/completions` | hosted 推理地址 |
+| `model` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | 模型 id |
+| `apiKeyEnv` | `NVIDIA_API_KEY` | DSH 凭据引用名 |
+| `maxTokens` | `16384` | 最大输出 token，包含思考，hosted 上限 65536 |
+| `reasoningBudget` | `8192` | 思考预算；范围 -1…32768，-1 表示不限制 |
+| `enableThinking` | `true` | 是否启用思考；关闭后使用较低 temperature |
+| `useAudioInVideo` | `true` | 视频请求是否使用内嵌音轨 |
+| `timeoutMs` | `600000` | POST 与所有轮询共享的总预算 |
+| `pollIntervalMs` | `2000` | 202 轮询间隔，最小 100 ms |
+| `max*Bytes` | 见上表 | 各模态本地文件上限 |
 
-### 其他视觉模型示例
-
-```yaml
-# OpenAI
-endpoint: https://api.openai.com/v1/chat/completions
-model: gpt-4o-mini
-apiKeyEnv: OPENAI_API_KEY
-
-# 阿里云百炼 DashScope（兼容模式）
-endpoint: https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions
-model: qwen-vl-plus
-apiKeyEnv: DASHSCOPE_API_KEY
-
-# 硅基流动 SiliconFlow
-endpoint: https://api.siliconflow.cn/v1/chat/completions
-model: Qwen/Qwen2.5-VL-7B-Instruct
-apiKeyEnv: SILICONFLOW_API_KEY
-```
-
-## 使用
-
-主模型会看到 `read_image_vision` 工具，参数：
-
-- `file_path`（必填）：图片路径（相对会话工作目录或绝对路径）；
-- `question`（可选）：想针对图片问的问题；不填则让视觉模型完整描述。
+当回答因 `max_tokens` 被截断时，工具结果会带警告。可见的 `<think>…</think>` 块不会返回给主模型；只有最终答案会进入工具结果。
 
 ## 卸载
 
@@ -130,20 +138,20 @@ dsh plugin --profile web remove dsh-read-image
 
 重启 GUI 后生效。
 
-## 本地开发
+## 本地开发与测试
 
-插件运行在 dsh 宿主进程内，依赖 `@deepseek-ai/dsh-tools`、`@deepseek-ai/schemastery`（与宿主同实例，从 `~/.dsh/profiles/node_modules` 解析）。由于本地路径依赖是软链，需在包目录内放一个解析软链：
+插件运行在 DSH 宿主进程内，peer 依赖从 `~/.dsh/profiles/node_modules` 解析。本地路径安装需要软链：
 
 ```bash
 ln -s ~/.dsh/profiles/node_modules node_modules
-```
-
-改完 `lib/index.js` 后重启 GUI 生效（补丁层经 HMR 热载，但插件代码变更需重启）。
-
-### 运行测试
-
-```bash
 node test/smoke.mjs
 ```
 
-冒烟测试用 stub 的 ctx/fetch 覆盖工具与悬浮窗全链路（无需真实网络和 key），并验证 base64 往返、请求体格式、错误路径与密钥文件优先级。
+测试不访问真实网络，覆盖：三种媒体 content part、DSH 凭据复用与优先级、配置窗安全、相对路径、远程 URL、大小限制、错误响应、思考块清理、输出截断提示和多轮 202 轮询。
+
+## NVIDIA 官方资料
+
+- [模型卡](https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning.md)
+- [模型专属 API Reference](https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning/apireference.md)
+- [NIM 多模态输入指南](https://docs.nvidia.com/nim/large-language-models/latest/advanced-use-cases/multimodal-input.html)
+- [202 状态轮询](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-nano-omni-30b-a3b-reasoning-statuspolling.md)
