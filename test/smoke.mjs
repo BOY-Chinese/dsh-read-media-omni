@@ -38,7 +38,7 @@ const ctx = {
 plugin.apply(ctx, { pollIntervalMs: 100 });
 assert.equal(plugin.name, "read-image");
 assert.deepEqual(plugin.inject, ["tools", "systemPrompt"]);
-assert.deepEqual(captured.map((tool) => tool.name), ["read_media_omni", "read_image_vision"]);
+assert.deepEqual(captured.map((tool) => tool.name), ["read_media_omni"]);
 assert.equal(registered.length, 2);
 assert.equal(taps.length, 1);
 assert.ok(taps[0]("<html><body></body></html>").includes(SCRIPT_PATH));
@@ -137,8 +137,6 @@ await omni.execute({ file_path: remoteUrl }, exec);
 body = requests.at(-1).body;
 assert.equal(body.messages[0].content[1].video_url.url, remoteUrl, "remote media must not be downloaded or base64-encoded locally");
 
-// The old tool remains image-only.
-await assert.rejects(captured[1].execute({ file_path: wavPath }, exec), /only PNG\/JPEG\/WebP/);
 await assert.rejects(omni.execute({ file_path: join(dshHome, "x.gif") }, exec), /supported/);
 await assert.rejects(omni.execute({ file_path: "file:///tmp/x.mp4" }, exec), /file:\/\//);
 await assert.rejects(omni.execute({ file_path: join(dshHome, "missing.png") }, exec), /cannot read/);

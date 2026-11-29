@@ -2,7 +2,7 @@
 
 让 DSH 主模型通过一个纯文本工具间接**看图、听音频、理解视频**。媒体交给 NVIDIA **Nemotron 3 Nano Omni 30B A3B Reasoning**，模型回答再以文本返回给主模型，因此主模型本身不需要具备视频或音频输入能力。
 
-包名和插件 id 仍保留 `dsh-read-image` / `read-image`，以兼容原有安装；主工具已升级为 `read_media_omni`，旧 `read_image_vision` 保留为图片专用别名。
+包名和插件 id 保留 `dsh-read-image` / `read-image`，但只向主模型注册 **`read_media_omni`** 一个工具；不提供 `read_image_vision` 别名，避免额外占用工具上下文或与 DSH 内置 `read_image` 混淆。
 
 ## 能力
 
@@ -78,10 +78,6 @@ Web GUI 右下角有「⚙️ nano-omni api」按钮，可查看 Key 来源，�
 用 read_media_omni 听 meeting.wav，按原语言逐字转写，听不清的地方不要猜。
 用 read_media_omni 读取 screenshot.webp，完整转录界面文字并解释每个按钮。
 ```
-
-### `read_image_vision`
-
-旧版兼容别名，只接受图片，参数相同。新调用优先使用 `read_media_omni`。
 
 ## 视频和音频边界
 
