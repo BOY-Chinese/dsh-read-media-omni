@@ -36,7 +36,9 @@ const ctx = {
   inject: (_services, fn) => fn(ctx)
 };
 plugin.apply(ctx, { pollIntervalMs: 100 });
-assert.equal(plugin.name, "read-image");
+assert.equal(plugin.name, "read-media-omni");
+assert.equal(API_PATH, "/read-media-omni-config/api");
+assert.equal(SCRIPT_PATH, "/read-media-omni-config/window.js");
 assert.deepEqual(plugin.inject, ["tools", "systemPrompt"]);
 assert.deepEqual(captured.map((tool) => tool.name), ["read_media_omni"]);
 assert.equal(registered.length, 2);
@@ -83,8 +85,8 @@ assert.equal(res.status, 403);
 res = jsonRes();
 await apiRoute.handler(jsonReq({ apiKey: "file-key" }, { origin: "http://127.0.0.1:3080" }), res);
 assert.equal(res.status, 200);
-assert.equal(await readFile(join(dshHome, "read-image.key"), "utf8"), "file-key");
-assert.equal((await stat(join(dshHome, "read-image.key"))).mode & 0o777, 0o600);
+assert.equal(await readFile(join(dshHome, "read-media-omni.key"), "utf8"), "file-key");
+assert.equal((await stat(join(dshHome, "read-media-omni.key"))).mode & 0o777, 0o600);
 res = jsonRes();
 await apiRoute.handler(jsonReq({ apiKey: "" }), res);
 assert.equal(res.status, 200);

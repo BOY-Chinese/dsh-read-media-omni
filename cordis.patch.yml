@@ -1,15 +1,15 @@
-# dsh-read-image bundle patch: NVIDIA Nano Omni image/audio/video tools.
+# dsh-read-media-omni bundle patch: NVIDIA Nano Omni image/audio/video tools.
 # Defaults live in lib/core.js. The existing DSH NVIDIA_API_KEY credential is
 # resolved through ctx.credentials, so normally no plugin-specific key is needed.
 #
 # Optional overrides:
 #   - insert:
-#       - id: read-image
-#         name: dsh-read-image
+#       - id: read-media-omni
+#         name: dsh-read-media-omni
 #         config:
 #           maxVideoBytes: 209715200
 #           timeoutMs: 600000
 #           enableThinking: true
 - insert:
-    - id: read-image
-      name: dsh-read-image
+    - id: read-media-omni
+      name: dsh-read-media-omni

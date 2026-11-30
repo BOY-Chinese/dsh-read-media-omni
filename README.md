@@ -1,8 +1,8 @@
-# dsh-read-image：Nano Omni 全模态媒体理解
+# dsh-read-media-omni：Nano Omni 全模态媒体理解
 
 让 DSH 主模型通过一个纯文本工具间接**看图、听音频、理解视频**。媒体交给 NVIDIA **Nemotron 3 Nano Omni 30B A3B Reasoning**，模型回答再以文本返回给主模型，因此主模型本身不需要具备视频或音频输入能力。
 
-包名和插件 id 保留 `dsh-read-image` / `read-image`，但只向主模型注册 **`read_media_omni`** 一个工具；不提供 `read_image_vision` 别名，避免额外占用工具上下文或与 DSH 内置 `read_image` 混淆。
+包名和插件 id 统一为 `dsh-read-media-omni` / `read-media-omni`，工作区目录为 `~/code_work/read-media-omni`。插件只向主模型注册 **`read_media_omni`** 一个工具，避免额外占用工具上下文。
 
 ## 能力
 
@@ -47,7 +47,7 @@ ctx.get("credentials").resolve(credentialRef("NVIDIA_API_KEY"))
 Key 的优先级如下：
 
 1. 插件配置里的显式 `apiKey`（不推荐明文写入）；
-2. 悬浮配置窗保存的本机 `~/.dsh/read-image.key`；
+2. 悬浮配置窗保存的本机 `~/.dsh/read-media-omni.key`；
 3. **DSH 凭据服务中的 `NVIDIA_API_KEY`**；
 4. 无凭据服务时，从启动环境 / `.env` 读取 `NVIDIA_API_KEY`。
 
@@ -94,8 +94,8 @@ Web GUI 右下角有「⚙️ nano-omni api」按钮，可查看 Key 来源，�
 
 ```yaml
 - insert:
-    - id: read-image
-      name: dsh-read-image
+    - id: read-media-omni
+      name: dsh-read-media-omni
       config:
         endpoint: https://integrate.api.nvidia.com/v1/chat/completions
         model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
@@ -129,7 +129,7 @@ Web GUI 右下角有「⚙️ nano-omni api」按钮，可查看 Key 来源，�
 ## 卸载
 
 ```bash
-dsh plugin --profile web remove dsh-read-image
+dsh plugin --profile web remove dsh-read-media-omni
 ```
 
 重启 GUI 后生效。
