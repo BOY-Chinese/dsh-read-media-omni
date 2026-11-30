@@ -51,14 +51,24 @@ Key 的优先级如下：
 3. **DSH 凭据服务中的 `NVIDIA_API_KEY`**；
 4. 无凭据服务时，从启动环境 / `.env` 读取 `NVIDIA_API_KEY`。
 
-### 可选悬浮配置窗
+### omni api 配置窗
 
-Web GUI 右下角有「⚙️ nano-omni api」按钮，可查看 Key 来源，或保存一个插件专用 Key。状态接口只返回“是否已配置及来源”，不返回 Key 值。
+Web GUI 右下角有「⚙️ omni api」按钮，打开「omni api 配置」后可编辑三项：
 
-- 本机 Key 文件权限为 `0600`，保存后立即生效；
-- 清除插件专用 Key 后，会自动回退到 DSH 的 NVIDIA 凭据；
+| 字段 | 行为 |
+| --- | --- |
+| 请求 API 地址 | 完整的 OpenAI 兼容 `chat/completions` URL；默认是 NVIDIA hosted 地址 |
+| API Key | 留空保存会沿用当前凭据；输入新值则更新插件专用 Key，永不在页面回显 |
+| 请求模型名称 | 默认 `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`，可改成其他兼容模型 |
+
+- 地址和模型保存到 `~/.dsh/read-media-omni.settings.json`，采用原子替换，**保存后立即用于下一次调用**；
+- 插件启动时会重新加载该文件，因此重启后设置仍保留；页面保存值优先于 YAML 中的 `endpoint` / `model`；
+- Key 单独保存在 `~/.dsh/read-media-omni.key`，两个文件权限均为 `0600`，连接设置文件绝不包含 Key；
+- 「清除 Key」只清除插件专用 Key，不改变地址和模型，随后回退到 DSH 凭据；
 - 写入接口仅接受回环连接、本地 Origin 和 `application/json`，并拒绝跨站请求；
 - headless 配置没有悬浮窗，不影响工具执行。
+
+> 目标服务必须兼容本插件使用的 `image_url` / `audio_url` / `video_url` 多模态 content parts 和请求扩展参数，并非任意 OpenAI 文本接口都适用。媒体和有效 Key 会发送到所填地址，请只配置可信服务。
 
 ## 给 AI 的使用方式
 

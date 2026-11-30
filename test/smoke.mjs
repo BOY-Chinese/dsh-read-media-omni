@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as plugin from "../lib/index.js";
 import { API_PATH, SCRIPT_PATH, windowScript } from "../lib/config-window.js";
-import { DEFAULT_MODEL, mediaForPath, readMediaBytes, resolveConfig } from "../lib/core.js";
+import { DEFAULT_ENDPOINT, DEFAULT_MODEL, mediaForPath, readMediaBytes, resolveConfig } from "../lib/core.js";
+import { loadRuntimeSettings, settingsFilePath } from "../lib/runtime-settings.js";
 
 const dshHome = await mkdtemp(join(tmpdir(), "omni-test-"));
 process.env.DSH_HOME = dshHome;
@@ -44,7 +45,13 @@ assert.deepEqual(captured.map((tool) => tool.name), ["read_media_omni"]);
 assert.equal(registered.length, 2);
 assert.equal(taps.length, 1);
 assert.ok(taps[0]("<html><body></body></html>").includes(SCRIPT_PATH));
-assert.ok(windowScript(DEFAULT_MODEL).includes("nano-omni api"));
+const uiSource = windowScript();
+new Function(uiSource); // Parse the actual browser script, not only its Node wrapper.
+assert.ok(uiSource.includes("omni api 配置"));
+assert.ok(uiSource.includes("请求 API 地址"));
+assert.ok(uiSource.includes("API Key"));
+assert.ok(uiSource.includes("请求模型名称"));
+assert.ok(!uiSource.includes("nano-omni api"));
 
 const apiRoute = registered.find((route) => route.path === API_PATH);
 const scriptRoute = registered.find((route) => route.path === SCRIPT_PATH);
@@ -75,6 +82,8 @@ function jsonRes() {
 let res = jsonRes();
 await apiRoute.handler(jsonReq(), res);
 assert.equal(res.body.configured, true);
+assert.equal(res.body.endpoint, DEFAULT_ENDPOINT);
+assert.equal(res.body.model, DEFAULT_MODEL);
 assert.match(res.body.source, /DSH 凭据 NVIDIA_API_KEY/);
 res = jsonRes();
 await apiRoute.handler(jsonReq({ apiKey: "bad" }, { contentType: "text/plain" }), res);
@@ -184,8 +193,46 @@ const truncated = await omni.execute({ file_path: pngPath }, exec);
 assert.equal(truncated.finishReason, "length");
 assert.match(omni.output.render({}, truncated)[0].text, /may be incomplete/);
 
+// Endpoint/model updates persist, preserve an omitted key, and affect the next call immediately.
+res = jsonRes();
+await apiRoute.handler(jsonReq({ apiKey: "file-key" }), res);
+const customEndpoint = "https://omni.example.test/v1/chat/completions";
+const customModel = "example/omni-vision-audio-video";
+res = jsonRes();
+await apiRoute.handler(jsonReq({ endpoint: customEndpoint, model: customModel }), res);
+assert.equal(res.status, 200);
+assert.equal(res.body.endpoint, customEndpoint);
+assert.equal(res.body.model, customModel);
+assert.equal(await readFile(join(dshHome, "read-media-omni.key"), "utf8"), "file-key", "omitting apiKey preserves the saved key");
+const savedSettings = JSON.parse(await readFile(settingsFilePath(), "utf8"));
+assert.deepEqual(savedSettings, { endpoint: customEndpoint, model: customModel });
+assert.equal("apiKey" in savedSettings, false, "connection settings must never contain the key");
+assert.equal((await stat(settingsFilePath())).mode & 0o777, 0o600);
+const reloaded = loadRuntimeSettings(resolveConfig({}));
+assert.equal(reloaded.endpoint, customEndpoint);
+assert.equal(reloaded.model, customModel);
+const customRequests = [];
+globalThis.fetch = async (url, options) => {
+  customRequests.push({ url: String(url), options, body: JSON.parse(options.body) });
+  return okResponse();
+};
+const customResult = await omni.execute({ file_path: pngPath }, exec);
+assert.equal(customRequests[0].url, customEndpoint);
+assert.equal(customRequests[0].body.model, customModel);
+assert.equal(customRequests[0].options.headers.Authorization, "Bearer file-key");
+assert.equal(customResult.model, customModel);
+res = jsonRes();
+await apiRoute.handler(jsonReq({ endpoint: "file:///tmp/not-http" }), res);
+assert.equal(res.status, 400);
+res = jsonRes();
+await apiRoute.handler(jsonReq(), res);
+assert.equal(res.body.endpoint, customEndpoint, "invalid updates must not overwrite the working endpoint");
+assert.equal(res.body.model, customModel);
+res = jsonRes();
+await apiRoute.handler(jsonReq({ apiKey: "" }), res);
+
 credentialValue = undefined;
-await assert.rejects(omni.execute({ file_path: pngPath }, exec), /no NVIDIA API key configured/);
+await assert.rejects(omni.execute({ file_path: pngPath }, exec), /no omni API key configured/);
 
 await rm(dshHome, { recursive: true, force: true });
-console.log("SMOKE OK — image/audio/video, DSH credentials, config window, remote URLs, limits, errors, and 202 polling");
+console.log("SMOKE OK — media, credentials, editable/persistent endpoint+model, config window, limits, errors, and 202 polling");
