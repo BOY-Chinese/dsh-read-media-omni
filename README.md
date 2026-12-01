@@ -1,140 +1,269 @@
-# dsh-read-media-omni：Nano Omni 全模态媒体理解
+# dsh-read-media-omni
 
-让 DSH 主模型通过一个纯文本工具间接**看图、听音频、理解视频**。媒体交给 NVIDIA **Nemotron 3 Nano Omni 30B A3B Reasoning**，模型回答再以文本返回给主模型，因此主模型本身不需要具备视频或音频输入能力。
+一个为 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 提供全模态媒体理解能力的插件。
 
-包名和插件 id 统一为 `dsh-read-media-omni` / `read-media-omni`，工作区目录为 `~/code_work/read-media-omni`。插件只向主模型注册 **`read_media_omni`** 一个工具，避免额外占用工具上下文。
+它只向主模型注册一个工具：**`read_media_omni`**。主模型把图片、音频或视频及问题交给该工具，插件调用可配置的全模态模型，再把文字答案返回给主模型。因此，即使当前对话模型不能直接接收视频或音频，也可以借助它完成媒体理解。
 
-## 能力
+默认使用 NVIDIA **Nemotron 3 Nano Omni 30B A3B Reasoning**，也可以在配置窗中切换其他兼容服务。
 
-| 模态 | 格式 | NVIDIA content part | 默认本地文件上限 |
-| --- | --- | --- | --- |
-| 图片 | PNG、JPG/JPEG、WebP | `image_url` | 8 MiB |
-| 音频 | WAV、MP3 | `audio_url` | 64 MiB |
-| 视频 | MP4、MOV、WebM | `video_url` | 200 MiB |
+## 功能
 
-- 本地文件经 DSH 文件系统后端解析，遵循会话工作目录与文件沙箱，再编码成 base64 data URL。
-- 也可直接传 HTTP(S) 媒体 URL；该 URL 必须能被 NVIDIA 服务端访问，不能传 `file://`。
-- 支持自定义问题：OCR、界面分析、逐字转写、按时间线总结视频、针对某一细节追问等。
-- 支持 Nano Omni thinking 参数、视频音轨开关，以及 NVIDIA `202 + NVCF-REQID` 异步轮询。
-- 不依赖 Python、OpenAI SDK 或 FFmpeg。
+- **图片理解**：内容描述、OCR、文档/图表/界面分析。
+- **音频理解**：语音转写、内容摘要、声音事件分析。
+- **视频理解**：按时间线总结画面、语音、可见文字和事件。
+- **本地与远程输入**：支持本地文件及 HTTP(S) 媒体 URL。
+- **可配置服务**：API 地址、API Key、模型名称均可在页面修改。
+- **保存即生效**：连接配置持久化，下一次工具调用即可使用。
+- **安全的凭据复用**：可读取 DSH 凭据服务，不要求把 Key 发送到聊天中。
+- **异步请求支持**：兼容 NVIDIA `202 + NVCF-REQID` 状态轮询。
+- **单一工具**：不注册重复的图片别名，减少工具上下文占用。
 
-> **隐私：**调用工具会把所选媒体和你提出的问题发送给 NVIDIA。不要对不希望离开本机的文件使用它。
+## 工作原理
+
+```text
+主模型
+  └─ read_media_omni(file_path, question)
+       ├─ 本地文件 → DSH 文件系统 → base64 data URL
+       ├─ HTTP(S) URL → 直接作为媒体 URL
+       └─ OpenAI 兼容的全模态 chat/completions 请求
+            └─ 文本答案 → 返回主模型
+```
+
+本地文件通过 DSH 文件系统后端读取，相对路径按会话工作目录解析。插件本身不需要 Python、FFmpeg 或 OpenAI SDK。
+
+## 环境要求
+
+- 支持当前插件接口的 DSH 版本；本插件在 `0.2.1-rc.2` 上验证。
+- 一个兼容本文所述多模态请求格式的推理服务及有效凭据。
+- 只有从源码安装依赖或运行测试时，才需要单独准备 Node.js 20+。
 
 ## 安装
 
-在本目录执行：
+### 直接从 GitHub 安装
 
 ```bash
+dsh plugin --profile web add https://github.com/BOY-Chinese/dsh-read-media-omni.git
+```
+
+### 从源码目录安装
+
+```bash
+git clone https://github.com/BOY-Chinese/dsh-read-media-omni.git
+cd dsh-read-media-omni
 dsh plugin --profile web add .
 ```
 
-插件代码变化后重启 `dsh web`。检查安装：
+如果安装后没有看到工具或配置按钮，请重启 DSH Web，并新建一个会话后再试。其他 profile 可将命令中的 `web` 换成目标 profile 名称；悬浮配置窗仅在 Web 环境提供。
 
-```bash
-dsh --profile web --dump-config
-```
+## 快速开始
 
-## API Key：直接复用 DSH 的 NVIDIA 配置
+### 1. 准备 API 凭据
 
-如果 DSH「模型 / Models」页面已经配置 NVIDIA provider，**不需要再填 Key**。插件每次调用都会通过官方凭据接口解析：
+默认服务使用 NVIDIA API Key。可以在 [NVIDIA API Catalog](https://build.nvidia.com/) 获取。
 
-```js
-ctx.get("credentials").resolve(credentialRef("NVIDIA_API_KEY"))
-```
+如果 DSH 的模型设置中已经配置了 `NVIDIA_API_KEY`，插件会直接复用，**不需要重复填写**。
 
-这与 DSH 主模型读取 NVIDIA Key 的方式一致，不会把密钥写进提示词或聊天记录。
+### 2. 打开配置窗
 
-Key 的优先级如下：
+在 DSH Web 页面右下角点击 **「⚙️ omni api」**，打开 **「omni api 配置」**：
 
-1. 插件配置里的显式 `apiKey`（不推荐明文写入）；
-2. 悬浮配置窗保存的本机 `~/.dsh/read-media-omni.key`；
-3. **DSH 凭据服务中的 `NVIDIA_API_KEY`**；
-4. 无凭据服务时，从启动环境 / `.env` 读取 `NVIDIA_API_KEY`。
-
-### omni api 配置窗
-
-Web GUI 右下角有「⚙️ omni api」按钮，打开「omni api 配置」后可编辑三项：
-
-| 字段 | 行为 |
+| 字段 | 默认值与行为 |
 | --- | --- |
-| 请求 API 地址 | 完整的 OpenAI 兼容 `chat/completions` URL；默认是 NVIDIA hosted 地址 |
-| API Key | 留空保存会沿用当前凭据；输入新值则更新插件专用 Key，永不在页面回显 |
-| 请求模型名称 | 默认 `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`，可改成其他兼容模型 |
+| 请求 API 地址 | `https://integrate.api.nvidia.com/v1/chat/completions` |
+| API Key | 留空保存会保留当前凭据；输入新值则更新插件专用 Key |
+| 请求模型名称 | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` |
 
-- 地址和模型保存到 `~/.dsh/read-media-omni.settings.json`，采用原子替换，**保存后立即用于下一次调用**；
-- 插件启动时会重新加载该文件，因此重启后设置仍保留；页面保存值优先于 YAML 中的 `endpoint` / `model`；
-- Key 单独保存在 `~/.dsh/read-media-omni.key`，两个文件权限均为 `0600`，连接设置文件绝不包含 Key；
-- 「清除 Key」只清除插件专用 Key，不改变地址和模型，随后回退到 DSH 凭据；
-- 写入接口仅接受回环连接、本地 Origin 和 `application/json`，并拒绝跨站请求；
-- headless 配置没有悬浮窗，不影响工具执行。
+点击「保存」后，地址和模型立即生效，并会在重启后自动恢复。
 
-> 目标服务必须兼容本插件使用的 `image_url` / `audio_url` / `video_url` 多模态 content parts 和请求扩展参数，并非任意 OpenAI 文本接口都适用。媒体和有效 Key 会发送到所填地址，请只配置可信服务。
+Key 输入框留空与点击「清除 Key」不同：
 
-## 给 AI 的使用方式
+- **留空保存**：不修改现有 Key；
+- **清除 Key**：只删除插件专用 Key，然后回退到 DSH 凭据或环境变量；
+- 页面不会回显已保存的 Key，只显示凭据是否已配置及其来源。
 
-安装后，主模型会看到：
+### 3. 让主模型读取媒体
+
+可以直接对主模型说：
+
+```text
+读取 ./demo.mp4，按时间顺序列出画面事件、语音和可见文字。
+```
+
+```text
+转写 ./meeting.wav，保留原语言，听不清的地方不要猜。
+```
+
+```text
+分析 ./screenshot.png，转录界面文字并解释主要控件。
+```
+
+主模型会调用 `read_media_omni` 并根据返回的文字继续回答。
+
+## 工具参数
 
 ### `read_media_omni`
 
-参数：
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `file_path` | string | 是 | 本地媒体路径或 HTTP(S) 媒体 URL；相对路径按会话工作目录解析 |
+| `question` | string | 否 | 针对媒体的问题或分析要求；省略时按媒体类型执行默认分析 |
 
-- `file_path`（必填）：本地媒体路径或 HTTP(S) URL；相对路径按会话工作目录解析；
-- `question`（可选）：希望 Nano Omni 回答的问题。省略时按媒体类型进行完整分析。
+示例：
 
-适合这样向主模型提需求：
-
-```text
-用 read_media_omni 看 /path/to/clip.mp4，按时间顺序列出画面事件、语音和可见文字。
-用 read_media_omni 听 meeting.wav，按原语言逐字转写，听不清的地方不要猜。
-用 read_media_omni 读取 screenshot.webp，完整转录界面文字并解释每个按钮。
+```json
+{
+  "file_path": "./clip.mp4",
+  "question": "List the events chronologically with timestamps, visible text, and speech."
+}
 ```
 
-## 视频和音频边界
+工具返回结构化结果，再由 DSH 渲染为文本：
 
-- Nano Omni 模型卡建议单段视频**严格小于 2 分钟**。本工具不会自动切分长视频；请先切分，再逐段调用并汇总。
-- 音频模型上限约 1 小时，采样率至少 8 kHz；语音默认按原语言转写，不自动翻译。
-- 默认让模型同时使用视频音轨，可设置 `useAudioInVideo: false` 关闭。
-- 本地字节上限是插件的本地安全限制，**不是 NVIDIA 对请求体大小的保证**。base64 会增加约 33% 的传输体积，并在编码与 JSON 拼接时占用额外内存；大媒体优先压缩或改用可访问的 HTTPS URL。
-- NVIDIA 文档虽列出 `start_offset` / `duration`，但没有明确其 hosted 行为与单位，因此本工具暂不暴露这两个参数，也不把它们冒充可靠的视频切割功能。
-- hosted API 未开放 FPS / 帧数设置；`--media-io-kwargs` 是自托管 vLLM 启动参数，不能照搬到本插件。
+| 字段 | 说明 |
+| --- | --- |
+| `content` | 全模态模型给出的最终文字答案 |
+| `path` | 实际读取的本地路径或远程 URL |
+| `model` | 本次请求使用的模型名称 |
+| `kind` | `image`、`audio` 或 `video` |
+| `finishReason` | 服务返回的结束原因；无法确定时为 `unknown` |
 
-## 配置
+如果回答因输出 token 上限而截断，结果中会包含警告。可见的 `<think>…</think>` 推理块会从最终工具答案中移除。
 
-通常无需配置。需要调整时，在 `~/.dsh/profiles/web/cordis.patch.yml` 的插件行加 `config`：
+## 支持的媒体与限制
+
+| 模态 | 扩展名 | 请求 content part | 默认本地文件上限 |
+| --- | --- | --- | --- |
+| 图片 | `.png`、`.jpg`、`.jpeg`、`.webp` | `image_url` | 8 MiB |
+| 音频 | `.wav`、`.mp3` | `audio_url` | 64 MiB |
+| 视频 | `.mp4`、`.mov`、`.webm` | `video_url` | 200 MiB |
+
+注意事项：
+
+- 默认 NVIDIA 模型建议单段视频**严格小于 2 分钟**，音频最长约 1 小时。其他模型以各自文档为准。
+- 插件不会自动切分长视频；请先切分，再逐段调用并汇总。
+- 默认启用视频音轨，可通过高级配置 `useAudioInVideo: false` 关闭。
+- 本地文件会编码为 base64，传输体积约增加 33%，编码和构造 JSON 时还会产生额外内存开销。
+- 文件上限是插件的本地保护限制，不代表服务端的请求体上限。大文件应压缩、切分，或改用服务端可访问的 HTTPS URL。
+- `file://` URL 不能用于 hosted 服务。远程 URL 必须能被**推理服务端**访问，而不是只能在你的设备上访问。
+- 不自动转码；实际可用格式还受所选模型和服务端实现限制。
+
+## 使用其他模型或服务
+
+「OpenAI 兼容」在这里不只指文本聊天接口。目标服务至少需要支持：
+
+1. Bearer API Key 认证；
+2. `chat/completions` 请求；
+3. 所需的 `image_url`、`audio_url`、`video_url` content parts；
+4. 本地文件所需的 base64 data URL；
+5. 本插件使用的 `max_tokens`、`temperature`、`top_p` 和非流式响应。
+
+默认 NVIDIA 配置还会使用：
+
+- `chat_template_kwargs.enable_thinking`；
+- `chat_template_kwargs.use_audio_in_video`（视频）；
+- `reasoning_budget`（启用思考时）；
+- 可选的 NVIDIA `202 + NVCF-REQID` 异步轮询。
+
+因此，普通 OpenAI 文本接口或未实现这些扩展的兼容层不一定可用。遇到 `400` / `422` 时，请先确认服务端是否支持对应媒体与扩展参数，并尝试在高级配置中关闭思考或视频音轨。
+
+## 凭据解析顺序
+
+每次调用都会重新解析凭据，优先级如下：
+
+1. 插件 YAML 中显式设置的 `apiKey`（不推荐明文保存）；
+2. 配置窗保存的插件专用 Key；
+3. DSH 凭据服务中的 `apiKeyEnv`，默认 `NVIDIA_API_KEY`；
+4. DSH 启动环境或环境文件中的同名变量。
+
+配置数据保存在 DSH 配置根目录：
+
+- `read-media-omni.settings.json`：只保存 endpoint 和 model，不包含 Key；
+- `read-media-omni.key`：只保存配置窗设置的插件专用 Key。
+
+在支持 POSIX 权限的系统上，两个文件均以 `0600` 创建。配置窗保存的 endpoint/model 优先于 YAML 中的对应项。
+
+## 高级配置
+
+需要调整 token、超时、文件上限或 headless 行为时，可在对应 DSH profile 的 Cordis patch 中修改 `read-media-omni` 配置。例如：
 
 ```yaml
-- insert:
-    - id: read-media-omni
-      name: dsh-read-media-omni
-      config:
-        endpoint: https://integrate.api.nvidia.com/v1/chat/completions
-        model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
-        apiKeyEnv: NVIDIA_API_KEY
-        maxTokens: 16384
-        reasoningBudget: 8192
-        enableThinking: true
-        useAudioInVideo: true
-        timeoutMs: 600000
-        pollIntervalMs: 2000
-        maxImageBytes: 8388608
-        maxAudioBytes: 67108864
-        maxVideoBytes: 209715200
+- id: read-media-omni
+  config:
+    apiKeyEnv: NVIDIA_API_KEY
+    maxTokens: 16384
+    reasoningBudget: 8192
+    enableThinking: true
+    useAudioInVideo: true
+    timeoutMs: 600000
+    pollIntervalMs: 2000
+    maxImageBytes: 8388608
+    maxAudioBytes: 67108864
+    maxVideoBytes: 209715200
 ```
 
-| 配置项 | 默认值 | 含义 |
+| 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `endpoint` | NVIDIA `/v1/chat/completions` | hosted 推理地址 |
-| `model` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | 模型 id |
-| `apiKeyEnv` | `NVIDIA_API_KEY` | DSH 凭据引用名 |
-| `maxTokens` | `16384` | 最大输出 token，包含思考，hosted 上限 65536 |
-| `reasoningBudget` | `8192` | 思考预算；范围 -1…32768，-1 表示不限制 |
-| `enableThinking` | `true` | 是否启用思考；关闭后使用较低 temperature |
-| `useAudioInVideo` | `true` | 视频请求是否使用内嵌音轨 |
-| `timeoutMs` | `600000` | POST 与所有轮询共享的总预算 |
-| `pollIntervalMs` | `2000` | 202 轮询间隔，最小 100 ms |
-| `max*Bytes` | 见上表 | 各模态本地文件上限 |
+| `endpoint` | NVIDIA hosted `chat/completions` URL | 完整推理地址；也可在配置窗修改 |
+| `model` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | 请求模型名称；也可在配置窗修改 |
+| `apiKey` | 空 | 显式 Key；优先于其他凭据来源，不推荐明文使用 |
+| `apiKeyEnv` | `NVIDIA_API_KEY` | DSH 凭据引用及环境变量名称 |
+| `maxTokens` | `16384` | 输出 token 上限，包含思考；NVIDIA hosted 最大值为 65536 |
+| `reasoningBudget` | `8192` | 思考预算，范围 `-1`…`32768`；`-1` 表示不限制 |
+| `enableThinking` | `true` | 是否启用模型思考 |
+| `useAudioInVideo` | `true` | 是否使用视频内嵌音轨 |
+| `timeoutMs` | `600000` | 初始请求与全部轮询共享的总超时预算 |
+| `pollIntervalMs` | `2000` | 202 状态轮询间隔，最小 100 ms |
+| `maxImageBytes` | `8388608` | 本地图片大小上限 |
+| `maxAudioBytes` | `67108864` | 本地音频大小上限 |
+| `maxVideoBytes` | `209715200` | 本地视频大小上限 |
 
-当回答因 `max_tokens` 被截断时，工具结果会带警告。可见的 `<think>…</think>` 块不会返回给主模型；只有最终答案会进入工具结果。
+## 隐私与安全
+
+- 调用工具会把所选媒体、问题和有效 API Key 发送到配置的推理服务。只使用可信端点，不要上传无权分享的内容。
+- 配置窗的 Key 不进入聊天提示词，也不会通过状态接口回显。
+- 配置写入接口仅接受回环连接、本地 Origin 和 `application/json`，并拒绝跨站请求。
+- 本地文件读取遵循 DSH 文件系统策略；远程媒体则由推理服务根据其网络环境访问。
+- 不建议把真实 Key 写入 YAML、聊天记录、日志或提交到版本控制。
+
+## 故障排查
+
+| 现象 | 检查与处理 |
+| --- | --- |
+| 工具或配置按钮没有出现 | 确认插件已安装到当前 profile，重启 DSH Web，并新建会话 |
+| `no omni API key configured` | 在配置窗输入 Key，或配置 `apiKeyEnv` 对应的 DSH 凭据/环境变量 |
+| `401` / `403` | 检查 Key 是否有效、是否有目标模型权限，以及是否把 Key 发到了错误端点 |
+| `404` | 确认填写的是完整 `chat/completions` 地址，并核对模型名称 |
+| `400` / `422` | 检查媒体格式、base64 支持及扩展参数兼容性；尝试关闭思考或视频音轨 |
+| `413` 或内存压力较大 | 压缩/切分媒体、降低本地上限，或改用服务可访问的 HTTPS URL |
+| 长时间等待或超时 | 检查服务负载和网络，必要时提高 `timeoutMs`；202 任务会共享同一总预算 |
+| `202 without NVCF-REQID` | 服务返回了非标准异步响应；该服务与当前轮询协议不兼容 |
+| 本地文件不存在 | 检查路径、扩展名及会话工作目录；必要时使用绝对路径 |
+| 回答被截断 | 提高 `maxTokens`，并确保思考预算给最终答案保留足够空间 |
+
+## 开发与测试
+
+```bash
+git clone https://github.com/BOY-Chinese/dsh-read-media-omni.git
+cd dsh-read-media-omni
+npm install
+node test/smoke.mjs
+```
+
+可选的发布内容检查：
+
+```bash
+npm pack --dry-run
+```
+
+测试不访问真实网络，覆盖：
+
+- 图片、音频、视频请求格式；
+- DSH 凭据解析与 Key 优先级；
+- endpoint/model 的保存、重新加载和下一次调用即时生效；
+- Key 留白保留、清除及敏感信息隔离；
+- 配置窗访问控制与浏览器脚本语法；
+- 文件上限、远程 URL、错误响应、思考块清理和输出截断提示；
+- NVIDIA 202 多轮状态轮询。
 
 ## 卸载
 
@@ -142,22 +271,15 @@ Web GUI 右下角有「⚙️ omni api」按钮，打开「omni api 配置」后
 dsh plugin --profile web remove dsh-read-media-omni
 ```
 
-重启 GUI 后生效。
+卸载插件不会自动删除 DSH 配置根目录中的设置或 Key 文件；如有需要，请在确认不再需要后自行处理这些凭据。
 
-## 本地开发与测试
+## 参考资料
 
-插件运行在 DSH 宿主进程内，peer 依赖从 `~/.dsh/profiles/node_modules` 解析。本地路径安装需要软链：
+- [NVIDIA Nemotron 3 Nano Omni 模型卡](https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning.md)
+- [模型 API Reference](https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning/apireference.md)
+- [NVIDIA NIM 多模态输入指南](https://docs.nvidia.com/nim/large-language-models/latest/advanced-use-cases/multimodal-input.html)
+- [NVIDIA 202 状态轮询](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-nano-omni-30b-a3b-reasoning-statuspolling.md)
 
-```bash
-ln -s ~/.dsh/profiles/node_modules node_modules
-node test/smoke.mjs
-```
+## License
 
-测试不访问真实网络，覆盖：三种媒体 content part、DSH 凭据复用与优先级、配置窗安全、相对路径、远程 URL、大小限制、错误响应、思考块清理、输出截断提示和多轮 202 轮询。
-
-## NVIDIA 官方资料
-
-- [模型卡](https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning.md)
-- [模型专属 API Reference](https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning/apireference.md)
-- [NIM 多模态输入指南](https://docs.nvidia.com/nim/large-language-models/latest/advanced-use-cases/multimodal-input.html)
-- [202 状态轮询](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-nano-omni-30b-a3b-reasoning-statuspolling.md)
+[MIT](LICENSE)
